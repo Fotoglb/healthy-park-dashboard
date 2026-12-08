@@ -4,6 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "check:encoding": "node scripts/check-encoding.js",
+    "predev": "npm run check:encoding",
+    "prebuild": "npm run check:encoding",
+    "prelint": "npm run check:encoding",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

@@ -1,0 +1,38 @@
+<template>
+  <main class="report" dir="rtl"><AppSidebar/><section class="content"><header><div><p>تقارير العمليات ‹ {{ title }}</p><h1>{{ title }}</h1></div><button class="primary" @click="exportRows">تصدير الملف Excel</button></header>
+    <div class="stats"><article v-for="stat in stats" :key="stat.label"><span>{{ stat.label }}</span><strong>{{ loading?'—':stat.value }}</strong></article></div>
+    <div class="toolbar"><input v-model="query" type="search" :placeholder="`ابحث في ${title}...`" :aria-label="`بحث في ${title}`"/><div v-if="kind==='delivery'" class="tabs"><button v-for="state in ['الكل','مؤكد','تم التوصيل']" :key="state" :class="{active:filter===state}" @click="filter=state">{{ state }} ({{ count(state) }})</button></div></div>
+    <p v-if="error" role="alert">{{ error }} <button @click="load">إعادة المحاولة</button></p>
+    <div class="card" :aria-busy="loading"><table><thead><tr><th v-for="label in [...Object.values(fields),'إجراءات']" :key="label">{{ label }}</th></tr></thead><tbody>
+      <tr v-if="loading"><td :colspan="Object.keys(fields).length+1" class="empty">جارٍ تحميل التقرير...</td></tr><tr v-else-if="!filtered.length"><td :colspan="Object.keys(fields).length+1" class="empty">لا توجد نتائج مطابقة</td></tr>
+      <tr v-for="row in visible" :key="row.id"><td v-for="(_,key) in fields" :key="key">{{ row[key] }}</td><td><button class="details" @click="openDetail(row)">تفاصيل</button></td></tr>
+    </tbody></table><footer><span>{{ filtered.length?`عرض من ${(page-1)*size+1} إلى ${Math.min(page*size,filtered.length)} من أصل ${filtered.length} سجل`:'0 سجل' }}</span><label>عرض <select v-model.number="size"><option :value="10">10</option><option :value="20">20</option><option :value="50">50</option></select></label><nav aria-label="صفحات التقرير"><button :disabled="page===1" aria-label="الصفحة السابقة" @click="page--">‹</button><button v-for="n in pages" :key="n" :class="{current:page===n}" @click="page=n">{{ n }}</button><button :disabled="page===pages" aria-label="الصفحة التالية" @click="page++">›</button></nav></footer></div>
+    <dialog ref="dialog" aria-labelledby="detail-title"><h2 id="detail-title">تفاصيل {{ title }}</h2><dl v-if="detail"><template v-for="(label,key) in fields" :key="key"><dt>{{ label }}</dt><dd>{{ detail[key] }}</dd></template></dl><button class="primary" @click="dialog.close()">إغلاق</button></dialog>
+  </section></main>
+</template>
+<script setup>
+import {computed,onMounted,ref,watch} from 'vue'
+import {useRoute} from 'vue-router'
+import AppSidebar from '@/components/AppSidebar.vue'
+import {listDeliveryReport,listPackagingReport,listQuantityReport} from '@/services/operationReports'
+const route=useRoute(),kind=computed(()=>route.name==='delivery-reports'?'delivery':route.name==='packaging-reports'?'packaging':'quantity')
+const title=computed(()=>kind.value==='delivery'?'تقارير التوصيل':kind.value==='packaging'?'تقارير التغليف':'فاتورة الكمية')
+const fields=computed(()=>kind.value==='delivery'?{courier:'المندوب',orders:'الطلبات',status:'الحالة'}:kind.value==='packaging'?{customer:'العميل',items:'الأصناف',plan:'الباقة'}:{meal:'الوجبة',quantity:'الكمية المطلوبة'})
+const rows=ref([]),query=ref(''),filter=ref('الكل'),page=ref(1),size=ref(10),loading=ref(true),error=ref(''),dialog=ref(null),detail=ref(null)
+let loadId=0
+const count=status=>status==='الكل'?rows.value.length:rows.value.filter(row=>row.status===status).length
+const stats=computed(()=>kind.value==='delivery'?[{label:'إجمالي السجلات',value:rows.value.length},{label:'تم التوصيل',value:count('تم التوصيل')},{label:'مؤكد',value:count('مؤكد')}]:[{label:'إجمالي السجلات',value:rows.value.length}])
+const filtered=computed(()=>rows.value)
+const pages=computed(()=>Math.max(1,Math.ceil(filtered.value.length/size.value)))
+const visible=computed(()=>loading.value?[]:filtered.value.slice((page.value-1)*size.value,page.value*size.value))
+watch([query,filter,kind],()=>{page.value=1;load()})
+watch(size,()=>{page.value=1})
+async function load(){const request=++loadId;loading.value=true;error.value='';try{const params={search:query.value,status:kind.value==='delivery'?filter.value:undefined};const data=kind.value==='delivery'?await listDeliveryReport(params):kind.value==='packaging'?await listPackagingReport(params):await listQuantityReport(params);if(request===loadId)rows.value=data}catch{if(request===loadId)error.value=`تعذر تحميل ${title.value}`}finally{if(request===loadId)loading.value=false}}
+function openDetail(row){detail.value=row;dialog.value.showModal()}
+function exportRows(){const headers=Object.values(fields.value);const keys=Object.keys(fields.value);const cell=value=>'"'+String(value).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';const data=[headers,...filtered.value.map(row=>keys.map(key=>row[key]))];const url=URL.createObjectURL(new Blob(['\uFEFF'+data.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`${kind.value}-report.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+onMounted(load)
+</script>
+<style scoped>
+.report{display:flex;min-height:100vh;background:#f7f9f5;color:#333;font-family:Tahoma,Arial,sans-serif}.content{flex:1;min-width:0;padding:28px 30px}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:30px}header p{font-size:11px;color:#999;margin:0 0 12px}h1{font-size:23px;color:#111;margin:0}button,input,select{font:inherit}.primary{display:inline-flex;align-items:center;justify-content:center;background:#4b801e;color:#fff;border:0;border-radius:4px;min-height:36px;padding:0 16px;font-size:12px}button:disabled{opacity:.4;cursor:default}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}.stats article{background:#fff;border-radius:6px;min-height:108px;padding:20px}.stats span{font-size:11px;color:#999}.stats strong{display:block;font-size:36px;color:#000;margin-top:10px}.toolbar{display:flex;gap:12px;align-items:center;margin:12px 0 16px}.toolbar>input{flex:1;min-width:100px;height:40px;border:0;border-radius:5px;padding:0 15px;font-size:11px}.tabs{display:flex;gap:7px}.tabs button{border:1px solid #e7e7e7;background:white;border-radius:22px;padding:10px 16px;font-size:10px}.tabs .active{color:white;background:#4b801e;border-color:#4b801e}.card{background:white;border-radius:8px;padding:16px;overflow:auto}table{width:100%;min-width:650px;border-collapse:collapse;text-align:center;font-size:11px}th{padding:14px 10px;background:#eff5e8}td{padding:9px 10px;border-bottom:1px solid #f4f4f4}.details{background:white;color:#70914e;border:1px solid #d4dfcc;border-radius:5px;padding:5px 13px;font-size:10px}.empty{text-align:center;padding:38px}footer{display:flex;align-items:center;gap:22px;margin-top:18px;font-size:10px;color:#aaa}footer label{margin:auto}select{padding:8px;border:1px solid #eee;border-radius:7px;background:white;margin-right:8px}nav{display:flex;gap:5px}nav button{padding:6px 9px;border:1px solid transparent;border-radius:5px;background:white}.current{border-color:#8cbaff;color:#1682ff}dialog{margin:auto;border:0;border-radius:12px;padding:26px;width:460px;max-width:90vw}dialog::backdrop{background:#0008}dialog h2{font-size:21px}dl{display:grid;grid-template-columns:1fr 2fr;gap:17px;margin:25px 0}dd{margin:0}dt{color:#888}@media(max-width:750px){.content{padding:20px 14px}.toolbar{flex-wrap:wrap}.toolbar>input{flex-basis:100%}.stats{gap:10px}.stats article{padding:14px}footer{flex-wrap:wrap;gap:12px}}
+.report:has(.stats article:only-child) .stats{grid-template-columns:1fr}.report:has(.stats article:only-child) .stats article{min-height:96px}.report:has(.stats article:only-child) table{min-width:500px}
+</style>
